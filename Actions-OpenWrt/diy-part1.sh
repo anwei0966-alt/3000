@@ -11,28 +11,36 @@
 #
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+mkdir -p package/extra
 
 # 追加外部 feed：sbwml/luci-app-mosdns v5（锁定到 2026-12 的 v5 分支 HEAD：luci-app-mosdns 1.7.15 + mosdns 5.3.4-r15）
 grep -q "luci-app-mosdns" feeds.conf.default || \
 	echo 'src-git mosdnsui https://github.com/sbwml/luci-app-mosdns.git^a8a6caffe04167dbb17407a63463eb4ce7243873' >> feeds.conf.default
 
-# 内置 Argon 主题（jerrykuku/luci-theme-argon v3.2.3，3.x 版主题与配置已合并为单包 luci-theme-argon）：
-# 仓库根部就是包定义，直接拷入 openwrt/package/extra/ 作为本地包，优先于 feeds/luci 里的旧版 2.4.7
-if [ ! -d package/extra/luci-theme-argon ]; then
-	mkdir -p package/extra
+# 1) 内置 Argon 主题（jerrykuku/luci-theme-argon v3.2.3，3.x 版主题与配置合并为单包 luci-theme-argon）
+#    本地有 extra-packages/luci-theme-argon 就直接用；否则在云端直接下载固定 tag 的源码包（免去网页上传上百个文件）
+if [ -d "$REPO_ROOT/extra-packages/luci-theme-argon" ]; then
 	cp -r "$REPO_ROOT/extra-packages/luci-theme-argon" package/extra/
+else
+	tmp="$(mktemp -d)"
+	curl -fsSL "https://github.com/jerrykuku/luci-theme-argon/archive/refs/tags/v3.2.3.tar.gz" | tar -xz -C "$tmp"
+	cp -r "$tmp"/*/ package/extra/luci-theme-argon
+	rm -rf "$tmp"
 fi
 
-# 内置 luci-app-trafficctl v2.4.1（YusDyr/luci-app-trafficctl）：前端 luci-app-trafficctl + 后端 trafficctl 两个包，
-# 一起拷入 package/extra/ 作为本地包（25.12.2 的 feeds 中尚无此包）
-for pkg in trafficctl luci-app-trafficctl; do
-	if [ ! -d "package/extra/$pkg" ]; then
-		mkdir -p package/extra
-		cp -r "$REPO_ROOT/extra-packages/$pkg" package/extra/
-	fi
-done
+# 2) 内置 luci-app-trafficctl v2.4.1（YusDyr/luci-app-trafficctl，commit 7846e53）：
+#    前端 luci-app-trafficctl + 后端 trafficctl 两个包；25.12.2 feeds 中尚无此包。
+#    本地有骨架目录就直接拷贝，否则云端下载固定 commit 的源码包，只取这两个包目录
+if [ -d "$REPO_ROOT/extra-packages/luci-app-trafficctl" ] && [ -d "$REPO_ROOT/extra-packages/trafficctl" ]; then
+	cp -r "$REPO_ROOT/extra-packages/trafficctl" "$REPO_ROOT/extra-packages/luci-app-trafficctl" package/extra/
+else
+	tmp="$(mktemp -d)"
+	curl -fsSL "https://github.com/YusDyr/luci-app-trafficctl/archive/7846e53ccfc5fac9527b002e400ef113c4566702.tar.gz" | tar -xz -C "$tmp"
+	cp -r "$tmp"/*/trafficctl "$tmp"/*/luci-app-trafficctl package/extra/
+	rm -rf "$tmp"
+fi
 
-# GitHub 网页上传会丢失可执行位，这里补回 trafficctl 的脚本权限
+# 3) GitHub 网页上传会丢失可执行位，这里补回 trafficctl 的脚本权限
 for f in \
 	trafficctl/files/usr/sbin/trafficctl \
 	trafficctl/files/www/cgi-bin/trafficctl-metrics \
